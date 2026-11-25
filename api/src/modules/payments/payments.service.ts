@@ -1,4 +1,4 @@
-import { eq, and, isNull, or, gt, lt } from "drizzle-orm";
+import { eq, and, isNull, or, gt, lt, ne } from "drizzle-orm";
 import { db } from "../../config/database";
 import { payments, paymentEvents, mensalidadeDiscounts } from "./payments.model";
 import { professionalProfiles } from "../professionals/professionals.model";
@@ -42,11 +42,16 @@ function mapProviderStatus(status: string): PaymentStatus {
 
 async function applyApprovedSideEffects(payment: typeof payments.$inferSelect) {
   if (payment.purpose === "mensalidade" && payment.referenceId) {
-    // Vencimento no mesmo dia do mês seguinte à data do pagamento — não os
-    // últimos "30 dias" corridos, que derivam pra frente mês a mês.
+    // Vencimento no mesmo dia do mês seguinte — não "30 dias" corridos, que
+    // derivam pra frente mês a mês. Quem renova antes de vencer não perde os
+    // dias que ainda tinha: o mês novo conta a partir do vencimento atual.
+    const perfil = await db.query.professionalProfiles.findFirst({ where: eq(professionalProfiles.id, payment.referenceId) });
+    const agora = new Date();
+    const vencimentoAtual = perfil?.subscriptionExpiresAt ? new Date(perfil.subscriptionExpiresAt) : null;
+    const base = perfil?.statusPagamento === "liberado" && vencimentoAtual && vencimentoAtual > agora ? vencimentoAtual : agora;
     await db
       .update(professionalProfiles)
-      .set({ statusPagamento: "liberado", subscriptionExpiresAt: addMonths(new Date(), 1) })
+      .set({ statusPagamento: "liberado", subscriptionExpiresAt: addMonths(base, 1) })
       .where(eq(professionalProfiles.id, payment.referenceId));
   }
 
@@ -84,12 +89,20 @@ async function buscarDescontoAtivo(userId: string, professionalId: string) {
 // Marca o desconto como consumido assim que um pagamento é gerado com ele
 // (mesmo que esse Pix específico nunca seja pago), pra não dar pra gerar
 // vários Pix com desconto repetidamente.
-async function consumirDescontoMensalidade(userId: string, professionalId: string): Promise<number> {
+async function consumirDescontoMensalidade(userId: string, professionalId: string): Promise<{ valor: number; descontoId: string | null }> {
   const desconto = await buscarDescontoAtivo(userId, professionalId);
-  if (!desconto) return MENSALIDADE_CENTS;
+  if (!desconto) return { valor: MENSALIDADE_CENTS, descontoId: null };
 
   await db.update(mensalidadeDiscounts).set({ usedAt: new Date() }).where(eq(mensalidadeDiscounts.id, desconto.id));
-  return Math.round((MENSALIDADE_CENTS * (100 - desconto.percentOff)) / 100);
+  return { valor: Math.round((MENSALIDADE_CENTS * (100 - desconto.percentOff)) / 100), descontoId: desconto.id };
+}
+
+// Cartão recusado ou erro do Mercado Pago na hora de gerar: o pagamento
+// nunca existiu de verdade, então devolve o desconto pra pessoa tentar de novo
+// com o mesmo valor (senão ela perdia os 50% da primeira mensalidade).
+async function devolverDesconto(descontoId: string | null) {
+  if (!descontoId) return;
+  await db.update(mensalidadeDiscounts).set({ usedAt: null }).where(eq(mensalidadeDiscounts.id, descontoId));
 }
 
 // Só pra mostrar o valor real na tela antes de gerar o pagamento — nunca
@@ -117,7 +130,7 @@ export async function createMensalidadePix(userId: string, serviceType: "baba" |
   const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
   const email = user!.email;
   const nome = user!.name;
-  const valor = await consumirDescontoMensalidade(userId, profile.id);
+  const { valor, descontoId } = await consumirDescontoMensalidade(userId, profile.id);
   const descricao = valor < MENSALIDADE_CENTS ? "Mensalidade da plataforma (com desconto)" : "Mensalidade da plataforma";
 
   const [payment] = await db
@@ -135,13 +148,20 @@ export async function createMensalidadePix(userId: string, serviceType: "baba" |
     .returning();
 
   const provider = getProviderForCountry();
-  const result = await provider.createPixPayment({
-    valorCentavos: valor,
-    descricao,
-    email,
-    nome,
-    referenciaExterna: payment!.id,
-  });
+  let result;
+  try {
+    result = await provider.createPixPayment({
+      valorCentavos: valor,
+      descricao,
+      email,
+      nome,
+      referenciaExterna: payment!.id,
+    });
+  } catch (erro) {
+    await devolverDesconto(descontoId);
+    await db.update(payments).set({ status: "rejeitado", updatedAt: new Date() }).where(eq(payments.id, payment!.id));
+    throw erro;
+  }
 
   await db
     .update(payments)
@@ -159,7 +179,7 @@ export async function createMensalidadeCard(
   const profile = await resolveOwnProfessional(userId, serviceType);
   const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
   const email = user!.email;
-  const valor = await consumirDescontoMensalidade(userId, profile.id);
+  const { valor, descontoId } = await consumirDescontoMensalidade(userId, profile.id);
   const descricao = valor < MENSALIDADE_CENTS ? "Mensalidade da plataforma (com desconto)" : "Mensalidade da plataforma";
 
   const [payment] = await db
@@ -176,18 +196,26 @@ export async function createMensalidadeCard(
     .returning();
 
   const provider = getProviderForCountry();
-  const result = await provider.createCardPayment({
-    valorCentavos: valor,
-    descricao,
-    email,
-    token: input.token,
-    parcelas: input.parcelas,
-    issuerId: input.issuerId,
-    paymentMethodId: input.paymentMethodId,
-    referenciaExterna: payment!.id,
-  });
+  let result;
+  try {
+    result = await provider.createCardPayment({
+      valorCentavos: valor,
+      descricao,
+      email,
+      token: input.token,
+      parcelas: input.parcelas,
+      issuerId: input.issuerId,
+      paymentMethodId: input.paymentMethodId,
+      referenciaExterna: payment!.id,
+    });
+  } catch (erro) {
+    await devolverDesconto(descontoId);
+    await db.update(payments).set({ status: "rejeitado", updatedAt: new Date() }).where(eq(payments.id, payment!.id));
+    throw erro;
+  }
 
   const status = mapProviderStatus(result.status);
+  if (status === "rejeitado" || status === "cancelado") await devolverDesconto(descontoId);
   const [updated] = await db
     .update(payments)
     .set({ providerPaymentId: result.providerPaymentId, status, updatedAt: new Date() })
@@ -210,8 +238,7 @@ export async function getPaymentStatus(userId: string, paymentId: string) {
       const fresh = await provider.getPayment(payment.providerPaymentId);
       const status = mapProviderStatus(fresh.status);
       if (status !== payment.status) {
-        const [updated] = await db.update(payments).set({ status, updatedAt: new Date() }).where(eq(payments.id, payment.id)).returning();
-        if (status === "aprovado") await applyApprovedSideEffects(updated!);
+        await atualizarStatusPagamento(payment.id, status);
         return { id: payment.id, status, method: payment.method, amountCents: payment.amountCents };
       }
     }
@@ -239,9 +266,23 @@ export async function handleMercadoPagoWebhook(query: Record<string, string>, bo
   // sem essa checagem, cada chamada repetida empurraria o vencimento da
   // mensalidade/impulsionamento mais pra frente, de graça. Só aplica os
   // efeitos na transição real de status, nunca em re-confirmações.
-  const jaEstavaAprovado = payment.status === "aprovado";
-  const [updated] = await db.update(payments).set({ status, updatedAt: new Date() }).where(eq(payments.id, payment.id)).returning();
-  if (status === "aprovado" && !jaEstavaAprovado) await applyApprovedSideEffects(updated!);
+  await atualizarStatusPagamento(payment.id, status);
+}
+
+// A virada pra "aprovado" é feita num UPDATE condicional (só se ainda não
+// estava aprovado), então mesmo se o webhook e a consulta de status do app
+// chegarem ao mesmo tempo, só um deles aplica os efeitos (um mês só).
+async function atualizarStatusPagamento(paymentId: string, status: PaymentStatus) {
+  if (status !== "aprovado") {
+    await db.update(payments).set({ status, updatedAt: new Date() }).where(eq(payments.id, paymentId));
+    return;
+  }
+  const [virou] = await db
+    .update(payments)
+    .set({ status, updatedAt: new Date() })
+    .where(and(eq(payments.id, paymentId), ne(payments.status, "aprovado")))
+    .returning();
+  if (virou) await applyApprovedSideEffects(virou);
 }
 
 export async function getPublicKey() {

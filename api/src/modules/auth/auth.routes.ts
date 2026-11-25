@@ -11,6 +11,12 @@ export const authRoutes = new Elysia({ prefix: "/auth", tags: ["auth"] })
   .use(authPlugin)
   .use(refreshJwt)
   .use(rateLimitPlugin)
+  // Teclado do celular costuma colocar um espaço depois do e-mail
+  // autocompletado — tira antes da validação pra não recusar o cadastro.
+  .onTransform(({ body }) => {
+    const b = body as { email?: unknown } | undefined;
+    if (b && typeof b.email === "string") b.email = b.email.trim();
+  })
   .post("/register", authController.register, {
     body: registerBody, response: { 201: authResponse },
     rateLimit: { scope: "register", limit: 8, windowMs: FIFTEEN_MIN },
