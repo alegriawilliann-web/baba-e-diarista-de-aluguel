@@ -3,10 +3,11 @@ import { db } from "../../config/database";
 import { professionalProfiles, portfolioPosts, teamMembers, follows } from "./professionals.model";
 import { users, addresses } from "../users/users.model";
 import { userRoles } from "../users/users.model";
-import { mensalidadeDiscounts } from "../payments/payments.model";
+import { mensalidadeDiscounts, payments } from "../payments/payments.model";
 import { NotFoundError, ForbiddenError, ValidationError, ConflictError } from "../../shared/errors";
 import { parsePagination, buildPageMeta } from "../../shared/utils/pagination";
-import { MENSALIDADE_GRACE_DAYS, CERTIDAO_VALIDADE_DIAS } from "../../config/constants";
+import { MENSALIDADE_GRACE_DAYS, CERTIDAO_VALIDADE_DIAS, PERIODO_GRATIS_MESES } from "../../config/constants";
+import { addMonths } from "../../shared/utils/dates";
 import type { Role } from "../../config/constants";
 import type { CreateProfessionalInput, SearchProfessionalsQuery } from "./professionals.types";
 
@@ -61,7 +62,8 @@ function shapeProfile(
     address: { neighborhood: string | null; city: string | null } | null;
   },
   equipe: { id: string; nome: string; certidaoNegativaUrl: string | null }[] = [],
-  seguindo = false
+  seguindo = false,
+  periodoGratis = false
 ) {
   const { profile, user, address } = row;
   return {
@@ -95,7 +97,54 @@ function shapeProfile(
     seguindo,
     serviceType: profile.serviceType,
     details: profile.details,
+    // true = está liberado pelo período grátis de lançamento (nunca pagou);
+    // o app mostra "Grátis até <subscriptionExpiresAt>" em vez de mensalidade.
+    periodoGratis,
   };
+}
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+async function jaPagouMensalidade(profileId: string): Promise<boolean> {
+  const pago = await db.query.payments.findFirst({
+    where: and(eq(payments.purpose, "mensalidade"), eq(payments.referenceId, profileId), inArray(payments.status, ["aprovado", "reembolsado"])),
+  });
+  return !!pago;
+}
+
+// O desconto de 50% vale pro 1º mês PAGO — então precisa durar até depois do
+// período grátis (+60 dias de folga pra pessoa decidir).
+function validadeDescontoBoasVindas(fimGratis: Date | null): Date {
+  return new Date((fimGratis ? fimGratis.getTime() : Date.now()) + (fimGratis ? 60 : 30) * DIA_MS);
+}
+
+/** Quem se cadastrou antes da campanha e nunca pagou (perfil travado em
+ * "processando"/"pendente") ganha o período grátis na próxima vez que abrir
+ * o app — assim não precisa de nenhuma ação manual no banco. */
+async function liberarPeriodoGratisSeElegivel(profile: typeof professionalProfiles.$inferSelect) {
+  if (PERIODO_GRATIS_MESES <= 0) return profile;
+  if (profile.statusPagamento !== "processando" && profile.statusPagamento !== "pendente") return profile;
+  if (await jaPagouMensalidade(profile.id)) return profile;
+
+  const fim = addMonths(new Date(), PERIODO_GRATIS_MESES);
+  const [atualizado] = await db
+    .update(professionalProfiles)
+    .set({ statusPagamento: "liberado", subscriptionExpiresAt: fim, updatedAt: new Date() })
+    .where(eq(professionalProfiles.id, profile.id))
+    .returning();
+
+  const descontoAberto = await db.query.mensalidadeDiscounts.findFirst({
+    where: and(eq(mensalidadeDiscounts.professionalId, profile.id), isNull(mensalidadeDiscounts.usedAt)),
+  });
+  if (descontoAberto) {
+    await db.update(mensalidadeDiscounts).set({ expiresAt: validadeDescontoBoasVindas(fim) }).where(eq(mensalidadeDiscounts.id, descontoAberto.id));
+  } else {
+    await db.insert(mensalidadeDiscounts).values({
+      userId: profile.userId, professionalId: profile.id, percentOff: 50,
+      motivo: "boas_vindas_primeira_mensalidade", expiresAt: validadeDescontoBoasVindas(fim),
+    });
+  }
+  return atualizado!;
 }
 
 function diasParaBloquear(status: string, expiresAt: Date | null): number | null {
@@ -145,7 +194,9 @@ export async function createProfessionalProfile(userId: string, input: CreatePro
   if (existing) throw new ConflictError(`Você já tem um perfil de ${input.serviceType} cadastrado`);
 
   const role: Role = input.serviceType === "baba" ? "profissional_baba" : "profissional_diarista";
-  const statusPagamento = input.formaPagamento === "boleto" ? "pendente" : "processando";
+  // Período grátis de lançamento: já nasce liberado, sem cobrança, até a data.
+  const fimGratis = PERIODO_GRATIS_MESES > 0 ? addMonths(new Date(), PERIODO_GRATIS_MESES) : null;
+  const statusPagamento = fimGratis ? "liberado" : input.formaPagamento === "boleto" ? "pendente" : "processando";
 
   const profileId = await db.transaction(async (tx) => {
     const [address] = await tx
@@ -178,6 +229,7 @@ export async function createProfessionalProfile(userId: string, input: CreatePro
         transporte: input.transporte,
         formaPagamento: input.formaPagamento,
         statusPagamento,
+        subscriptionExpiresAt: fimGratis,
         details: input.details,
       })
       .returning();
@@ -198,11 +250,11 @@ export async function createProfessionalProfile(userId: string, input: CreatePro
     professionalId: profileId,
     percentOff: 50,
     motivo: "boas_vindas_primeira_mensalidade",
-    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    expiresAt: validadeDescontoBoasVindas(fimGratis),
   });
 
   const row = await fetchProfileRow(eq(professionalProfiles.id, profileId));
-  return shapeProfile(row!);
+  return shapeProfile(row!, [], false, !!fimGratis);
 }
 
 export async function searchProfessionals(query: SearchProfessionalsQuery, callerUserId?: string) {
@@ -314,9 +366,10 @@ export async function unfollowProfessional(userId: string, professionalId: strin
 export async function getMyProfile(userId: string, serviceType: "baba" | "diarista") {
   const row = await fetchProfileRow(and(eq(professionalProfiles.userId, userId), eq(professionalProfiles.serviceType, serviceType))!);
   if (!row) throw new NotFoundError("Você ainda não tem um perfil profissional desse tipo");
-  const profile = await applyExpiryIfNeeded(row.profile);
+  const profile = await applyExpiryIfNeeded(await liberarPeriodoGratisSeElegivel(row.profile));
   const equipeMap = await fetchApprovedEquipe([profile.id]);
-  return shapeProfile({ ...row, profile }, equipeMap.get(profile.id) ?? []);
+  const periodoGratis = profile.statusPagamento === "liberado" && !(await jaPagouMensalidade(profile.id));
+  return shapeProfile({ ...row, profile }, equipeMap.get(profile.id) ?? [], false, periodoGratis);
 }
 
 async function loadOwnProfileByServiceType(userId: string, serviceType: "baba" | "diarista") {
@@ -394,4 +447,39 @@ export async function reorderPortfolio(userId: string, orderedIds: string[]) {
 
   await Promise.all(orderedIds.map((id, index) => db.update(portfolioPosts).set({ ordem: index }).where(eq(portfolioPosts.id, id))));
   return { ok: true };
+}
+
+
+/** Roda periodicamente (ver server.ts): avisa 7 dias antes do fim do período
+ * grátis que a mensalidade vai começar. Um aviso só por perfil — usa a
+ * própria tabela de notificações pra saber se já mandou. */
+export async function avisarFimPeriodoGratis() {
+  const agora = new Date();
+  const emSeteDias = new Date(agora.getTime() + 7 * DIA_MS);
+  const perfis = await db.query.professionalProfiles.findMany({
+    where: and(
+      eq(professionalProfiles.statusPagamento, "liberado"),
+      gte(professionalProfiles.subscriptionExpiresAt, agora),
+      lte(professionalProfiles.subscriptionExpiresAt, emSeteDias)
+    ),
+  });
+
+  const { notifications } = await import("../notifications/notifications.model");
+  const { notify } = await import("../notifications/notifications.service");
+  let enviados = 0;
+  for (const perfil of perfis) {
+    if (await jaPagouMensalidade(perfil.id)) continue;
+    const tipo = `fim_gratis_${perfil.serviceType}`;
+    const jaAvisou = await db.query.notifications.findFirst({ where: and(eq(notifications.userId, perfil.userId), eq(notifications.tipo, tipo)) });
+    if (jaAvisou) continue;
+    const data = new Date(perfil.subscriptionExpiresAt!).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const atividade = perfil.serviceType === "diarista" ? "diarista" : "babá";
+    await notify({
+      userId: perfil.userId,
+      tipo,
+      texto: `Seu período grátis como ${atividade} termina em ${data}. Depois, a mensalidade é R$ 29,90/mês — e o 1º mês pago sai com 50% de desconto. Assine pelo app para continuar aparecendo nas buscas.`,
+    });
+    enviados++;
+  }
+  return { enviados };
 }

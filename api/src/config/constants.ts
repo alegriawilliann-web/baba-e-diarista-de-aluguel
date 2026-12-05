@@ -65,6 +65,12 @@ export type Transporte = (typeof TRANSPORTE_OPTIONS)[number];
 
 export const MENSALIDADE_CENTS = 2990;
 
+// Campanha de lançamento: todo perfil profissional novo (e quem já tinha se
+// cadastrado mas nunca pagou) ganha esse período liberado de graça. Depois,
+// cai no fluxo normal de mensalidade (com 50% de desconto no 1º mês pago).
+// Pra encerrar a campanha, basta trocar pra 0.
+export const PERIODO_GRATIS_MESES = 3;
+
 // Assinatura da mensalidade pela App Store (só iPhone). Um grupo de
 // assinatura por tipo de perfil no App Store Connect, já que a mesma pessoa
 // pode ser babá E diarista e pagar as duas mensalidades separadamente.

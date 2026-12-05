@@ -5152,8 +5152,8 @@ function SACModal({ onClose, corDestaque = GOLD_DEEP, email = "sac.babaediarista
         { q: "Como pago pelo serviço da babá ou diarista?", a: "O pagamento do serviço é combinado e feito diretamente entre você e a profissional (dinheiro, Pix ou como preferirem). O app não cobra nem intermedia esse valor." },
         { q: "O app cobra alguma coisa das famílias?", a: "Não. Buscar profissionais, conversar e fazer pedidos de contratação é gratuito para quem contrata." },
         { q: "Como funciona a mensalidade da profissional?", a: EH_IOS
-          ? "Profissionais pagam uma mensalidade para aparecer nas buscas e receber contratações. No iPhone, ela é uma assinatura da App Store, renovada automaticamente todo mês; você pode cancelar a qualquer momento em Ajustes > [seu nome] > Assinaturas."
-          : "Profissionais pagam uma mensalidade para aparecer nas buscas e receber contratações, por Pix ou cartão. A primeira mensalidade tem 50% de desconto." },
+          ? "Novas profissionais têm 3 meses grátis. Depois, a mensalidade (R$ 29,90/mês, com 50% de desconto no 1º mês pago) é uma assinatura da App Store, renovada automaticamente todo mês; você pode cancelar a qualquer momento em Ajustes > [seu nome] > Assinaturas. Avisamos antes de o período grátis acabar."
+          : "Novas profissionais têm 3 meses grátis. Depois, a mensalidade é R$ 29,90/mês, por Pix ou cartão, com 50% de desconto no 1º mês pago. Avisamos antes de o período grátis acabar." },
         { q: "Paguei a mensalidade e meu perfil não foi liberado, o que faço?", a: EH_IOS
           ? "Abra a tela de pagamento e toque em Restaurar compras. Se ainda assim não liberar, fale com a gente pelo telefone ou WhatsApp acima."
           : "Pix e cartão liberam o perfil na hora. Se não aparecer em até 1 hora, fale com a gente pelo telefone ou WhatsApp acima com o comprovante." },
@@ -6722,11 +6722,11 @@ const perguntasBaba = [
     condicao: (r) => r.modoValor === "Definir agora" },
   { key: "disponibilidadeSemana", pergunta: "Em quais dias da semana você costuma ter disponibilidade?", tipo: "chips", opcoes: diasSemana },
   { key: "formaPagamento", pergunta: "Como você prefere pagar a mensalidade do aplicativo?", tipo: "escolha",
-    condicao: () => !EH_IOS, // iPhone: assinatura da App Store depois do cadastro
+    condicao: () => !EH_IOS && !PERIODO_GRATIS_MESES, // iPhone: assinatura da App Store depois do cadastro
     opcoes: ["Pix", "Cartão de crédito", "Cartão de débito"],
     ajuda: "Primeira mensalidade com 50% de desconto (R$ 14,95). Depois, R$ 29,90/mês. Pix e cartão liberam seu perfil na hora." },
   { key: "dadosCartao", pergunta: "Dados do cartão", tipo: "cartao",
-    condicao: (r) => !EH_IOS && (r.formaPagamento === "Cartão de crédito" || r.formaPagamento === "Cartão de débito") },
+    condicao: (r) => !EH_IOS && !PERIODO_GRATIS_MESES && (r.formaPagamento === "Cartão de crédito" || r.formaPagamento === "Cartão de débito") },
   { key: "aceitouTermos", pergunta: "Só falta aceitar os termos", tipo: "termos" },
 ];
 
@@ -6777,11 +6777,11 @@ const perguntasDiarista = [
     condicao: (r) => r.modoValor === "Definir agora" },
   { key: "disponibilidadeSemana", pergunta: "Em quais dias da semana você costuma ter disponibilidade?", tipo: "chips", opcoes: diasSemana },
   { key: "formaPagamento", pergunta: "Como você prefere pagar a mensalidade do aplicativo?", tipo: "escolha",
-    condicao: () => !EH_IOS, // iPhone: assinatura da App Store depois do cadastro
+    condicao: () => !EH_IOS && !PERIODO_GRATIS_MESES, // iPhone: assinatura da App Store depois do cadastro
     opcoes: ["Pix", "Cartão de crédito", "Cartão de débito"],
     ajuda: "Primeira mensalidade com 50% de desconto (R$ 14,95). Depois, R$ 29,90/mês. Pix e cartão liberam seu perfil na hora." },
   { key: "dadosCartao", pergunta: "Dados do cartão", tipo: "cartao",
-    condicao: (r) => !EH_IOS && (r.formaPagamento === "Cartão de crédito" || r.formaPagamento === "Cartão de débito") },
+    condicao: (r) => !EH_IOS && !PERIODO_GRATIS_MESES && (r.formaPagamento === "Cartão de crédito" || r.formaPagamento === "Cartão de débito") },
   { key: "aceitouTermos", pergunta: "Só falta aceitar os termos", tipo: "termos" },
 ];
 
@@ -6941,6 +6941,15 @@ function CadastroBaba({ onConcluir, onVoltar, perguntas = perguntasBaba, corBota
 
       {perguntaAtual.tipo === "equipe" && (
         <EquipeStep membros={respostas.equipe || []} setMembros={(v) => setCampo("equipe", v)} corDestaque={corAcento || D_CORAL_DEEP} />
+      )}
+
+      {perguntaAtual.tipo === "termos" && PERIODO_GRATIS_MESES > 0 && (
+        <div style={{ background: "#E4F1EC", border: "1px solid #B9DACD", borderRadius: 12, padding: "10px 12px", marginBottom: 14 }}>
+          <p style={{ fontSize: 12, color: "#2F5A4C", margin: 0, lineHeight: 1.5, fontFamily: "Manrope, sans-serif" }}>
+            <span style={{ fontWeight: 700, color: FOREST }}>🎉 {TEXTO_PERIODO_GRATIS.split("!")[0]}!</span>
+            {TEXTO_PERIODO_GRATIS.slice(TEXTO_PERIODO_GRATIS.indexOf("!") + 1)}
+          </p>
+        </div>
       )}
 
       {perguntaAtual.tipo === "termos" && (
@@ -7128,6 +7137,33 @@ function MensalidadeBloqueada({ perfil, serviceType, corDestaque = GOLD_DEEP, on
 // pra recurso digital do app); no Android e na web segue Pix/cartão pelo
 // Mercado Pago. Todas as telas que cobram passam por aqui.
 const EH_IOS = Capacitor.getPlatform() === "ios";
+// Campanha de lançamento (espelha PERIODO_GRATIS_MESES da API): perfil
+// profissional novo nasce liberado por esse tempo, sem pedir pagamento.
+const PERIODO_GRATIS_MESES = 3;
+const TEXTO_PERIODO_GRATIS = "3 meses grátis! Depois, R$ 29,90/mês, com 50% de desconto no 1º mês pago. Avisamos antes de começar a cobrar.";
+
+function dataCurta(iso) {
+  try { return new Date(iso).toLocaleDateString("pt-BR"); } catch { return ""; }
+}
+
+function AvisoPeriodoGratis({ ate, corDestaque = GOLD_DEEP }) {
+  return (
+    <div style={{
+      display: "flex", alignItems: "center", gap: 10, background: "#E4F1EC", border: "1px solid #B9DACD",
+      borderRadius: 12, padding: "12px 14px", marginBottom: 14,
+    }}>
+      <CheckCircle2 size={16} color={FOREST} style={{ flexShrink: 0 }} />
+      <div style={{ flex: 1 }}>
+        <p style={{ fontSize: 12.5, fontWeight: 700, color: FOREST, margin: 0, fontFamily: "Manrope, sans-serif" }}>
+          Período grátis{ate ? ` até ${dataCurta(ate)}` : ""}
+        </p>
+        <p style={{ fontSize: 11.5, color: "#2F5A4C", margin: "2px 0 0", lineHeight: 1.4, fontFamily: "Manrope, sans-serif" }}>
+          Depois, a mensalidade é <span style={{ fontWeight: 700, color: corDestaque }}>R$ 29,90/mês</span>, com 50% de desconto no 1º mês pago. Avisamos antes de começar a cobrar.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 const APPLE_PRODUTO_MENSALIDADE = {
   baba: "com.babadealuguel.app.mensalidade.baba",
@@ -7667,6 +7703,7 @@ function ConfirmacaoPagamento({ perfil, onContinuar }) {
   const info = infoPagamento[forma] || infoPagamento.pix;
   const Icone = info.icone;
   const liberado = perfil.statusPagamento === "liberado";
+  const gratis = liberado && perfil.periodoGratis;
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "28px 26px", background: PAPER, alignItems: "center", justifyContent: "center" }}>
@@ -7683,7 +7720,7 @@ function ConfirmacaoPagamento({ perfil, onContinuar }) {
       }}>
         {liberado ? <CheckCircle2 size={12} color={FOREST} /> : <Clock3 size={12} color={GOLD_DEEP} />}
         <span style={{ fontSize: 11, fontWeight: 700, fontFamily: "Manrope, sans-serif", color: liberado ? FOREST : GOLD_DEEP }}>
-          {liberado ? "Pagamento concluído" : "Pagamento em processamento"}
+          {gratis ? "Período grátis ativado" : liberado ? "Pagamento concluído" : "Pagamento em processamento"}
         </span>
       </div>
 
@@ -7691,20 +7728,30 @@ function ConfirmacaoPagamento({ perfil, onContinuar }) {
         {liberado ? "Seu perfil foi liberado!" : "Cadastro enviado!"}
       </p>
 
-      <div style={{
-        display: "flex", alignItems: "center", gap: 8, background: CARD, border: `1px solid ${LINE}`,
-        borderRadius: 20, padding: "6px 14px", marginBottom: 4,
-      }}>
-        <Icone size={14} color={GOLD_DEEP} />
-        <span style={{ fontSize: 11.5, fontFamily: "Manrope, sans-serif", color: INK }}>{PAGAMENTO_LABELS[forma] || forma}</span>
-      </div>
-      <p style={{ fontSize: 11, color: "#8B6A52", fontFamily: "Manrope, sans-serif", marginBottom: 16 }}>
-        Mensalidade da plataforma: <span style={{ fontWeight: 700, color: INK }}>R$ 29,90/mês</span>
-      </p>
+      {gratis ? (
+        <p style={{ fontSize: 13, fontFamily: "Manrope, sans-serif", color: "#3A2F26", textAlign: "center", lineHeight: 1.6, marginBottom: 28 }}>
+          Você não paga nada até <span style={{ fontWeight: 700, color: INK }}>{dataCurta(perfil.subscriptionExpiresAt)}</span> e já aparece nas buscas.
+          Depois, a mensalidade é <span style={{ fontWeight: 700, color: INK }}>R$ 29,90/mês</span>, com 50% de desconto no 1º mês pago.
+          Vamos te avisar antes de começar a cobrar.
+        </p>
+      ) : (
+        <>
+          <div style={{
+            display: "flex", alignItems: "center", gap: 8, background: CARD, border: `1px solid ${LINE}`,
+            borderRadius: 20, padding: "6px 14px", marginBottom: 4,
+          }}>
+            <Icone size={14} color={GOLD_DEEP} />
+            <span style={{ fontSize: 11.5, fontFamily: "Manrope, sans-serif", color: INK }}>{PAGAMENTO_LABELS[forma] || forma}</span>
+          </div>
+          <p style={{ fontSize: 11, color: "#8B6A52", fontFamily: "Manrope, sans-serif", marginBottom: 16 }}>
+            Mensalidade da plataforma: <span style={{ fontWeight: 700, color: INK }}>R$ 29,90/mês</span>
+          </p>
 
-      <p style={{ fontSize: 13, fontFamily: "Manrope, sans-serif", color: "#3A2F26", textAlign: "center", lineHeight: 1.6, marginBottom: 28 }}>
-        {info.liberacao}
-      </p>
+          <p style={{ fontSize: 13, fontFamily: "Manrope, sans-serif", color: "#3A2F26", textAlign: "center", lineHeight: 1.6, marginBottom: 28 }}>
+            {info.liberacao}
+          </p>
+        </>
+      )}
 
       <button className="shine-cta" onClick={onContinuar} style={{ ...btnPrimary, width: "100%" }}>
         {liberado ? "Ir para o app" : "Entendi, ir para o app"}
@@ -8901,6 +8948,11 @@ export default function App() {
                 <PagamentoReal perfil={meuPerfilDiarista} serviceType="diarista" corDestaque={D_CORAL_DEEP} onSucesso={recarregarPerfilDiarista} />
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+                  {meuPerfilDiarista.periodoGratis && meuPerfilDiarista.diasParaBloquear == null && (
+                    <div style={{ padding: "12px 16px 0" }}>
+                      <AvisoPeriodoGratis ate={meuPerfilDiarista.subscriptionExpiresAt} corDestaque={D_CORAL_DEEP} />
+                    </div>
+                  )}
                   {meuPerfilDiarista.diasParaBloquear != null && (
                     <div style={{ padding: "12px 16px 0" }}>
                       <AvisoMensalidadeVencida dias={meuPerfilDiarista.diasParaBloquear} corDestaque={D_CORAL_DEEP} onPagar={() => setMostrarPagamentoDiarista(true)} />
@@ -9030,6 +9082,9 @@ export default function App() {
                 <PagamentoReal perfil={meuPerfilBaba} serviceType="baba" corDestaque={GOLD_DEEP} onSucesso={recarregarPerfilBaba} />
               ) : (
                 <div style={{ padding: 16 }}>
+                  {meuPerfilBaba.periodoGratis && meuPerfilBaba.diasParaBloquear == null && (
+                    <AvisoPeriodoGratis ate={meuPerfilBaba.subscriptionExpiresAt} corDestaque={GOLD_DEEP} />
+                  )}
                   {meuPerfilBaba.diasParaBloquear != null && (
                     <AvisoMensalidadeVencida dias={meuPerfilBaba.diasParaBloquear} corDestaque={GOLD_DEEP} onPagar={() => setMostrarPagamentoBaba(true)} />
                   )}

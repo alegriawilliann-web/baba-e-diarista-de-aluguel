@@ -1,6 +1,7 @@
 import { app } from "./app";
 import { env } from "./config/env";
 import { enviarLembretesPagamentoPendente } from "./modules/payments/payments.service";
+import { avisarFimPeriodoGratis } from "./modules/professionals/professionals.service";
 
 app.listen(env.PORT, () => {
   console.log(`[server] rodando em http://localhost:${env.PORT} (docs em /docs)`);
@@ -13,4 +14,5 @@ app.listen(env.PORT, () => {
 // lembrete (não é algo que precise de precisão ao minuto).
 setInterval(() => {
   enviarLembretesPagamentoPendente().catch((err) => console.error("[lembretes-pagamento] erro:", err));
+  avisarFimPeriodoGratis().catch((err) => console.error("[aviso-fim-gratis] erro:", err));
 }, 30 * 60 * 1000);
