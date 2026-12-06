@@ -8,8 +8,12 @@ export const downloadLinkClicks = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     os: varchar("os", { length: 20 }).notNull(),
+    // Origem opcional (?origem=parana, ?origem=saopaulo, ...) pra distinguir
+    // qual anúncio/campanha gerou o clique quando há mais de um rodando ao
+    // mesmo tempo. Sem isso, fica nulo (link divulgado sem parâmetro).
+    origem: varchar("origem", { length: 60 }),
     userAgent: text("user_agent"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("download_link_clicks_os_idx").on(t.os)]
+  (t) => [index("download_link_clicks_os_idx").on(t.os), index("download_link_clicks_origem_idx").on(t.origem)]
 );

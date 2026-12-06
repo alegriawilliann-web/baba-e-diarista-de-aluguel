@@ -52,9 +52,9 @@ export const app = new Elysia()
   // Link curto e único pra divulgar (bio do Instagram, WhatsApp, etc.):
   // iPhone vai pra App Store, Android pra Play Store e, no computador, uma
   // página com os dois botões.
-  .get("/baixar", ({ set, request }) => {
+  .get("/baixar", ({ set, request, query }) => {
     const userAgent = request.headers.get("user-agent");
-    registrarCliqueDownload(userAgent).catch(() => {});
+    registrarCliqueDownload(userAgent, (query as Record<string, string>)?.origem ?? null).catch(() => {});
     const os = detectarOs(userAgent ?? "");
     if (os === "ios" || os === "android") {
       set.status = 302;

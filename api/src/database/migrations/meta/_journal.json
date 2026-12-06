@@ -176,6 +176,13 @@
       "when": 1794961263027,
       "tag": "0024_apple_iap",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796596642522,
+      "tag": "0025_green_ultimo",
+      "breakpoints": true
     }
   ]
 }
