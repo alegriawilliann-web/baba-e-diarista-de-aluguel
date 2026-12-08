@@ -5637,14 +5637,23 @@ function RecuperarSenhaModal({ emailInicial, corDestaque, onClose }) {
   const [confirmarSenha, setConfirmarSenha] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
 
   const enviarCodigo = async () => {
+    if (cooldown > 0) return;
     if (!email.includes("@")) { setErro("Digite um e-mail válido."); return; }
     setErro("");
     setCarregando(true);
     try {
       await forgotPassword(email.trim());
       setEtapa("codigo");
+      setCooldown(REENVIO_COOLDOWN_SEGUNDOS);
     } catch (e) {
       setErro(e.message || "Não foi possível enviar o código agora. Tente novamente.");
     } finally {
@@ -5709,8 +5718,8 @@ function RecuperarSenhaModal({ emailInicial, corDestaque, onClose }) {
             <button onClick={redefinir} disabled={carregando} style={{ ...btnPrimary, width: "100%", marginTop: 14, background: corDestaque, opacity: carregando ? 0.6 : 1 }}>
               {carregando ? "Redefinindo..." : "Redefinir senha"}
             </button>
-            <button onClick={enviarCodigo} disabled={carregando} style={{ background: "none", border: "none", color: "#8B6A52", fontSize: 11.5, marginTop: 10, cursor: "pointer", width: "100%" }}>
-              Reenviar código
+            <button onClick={enviarCodigo} disabled={carregando || cooldown > 0} style={{ background: "none", border: "none", color: "#8B6A52", fontSize: 11.5, marginTop: 10, cursor: "pointer", width: "100%", opacity: cooldown > 0 ? 0.6 : 1 }}>
+              {cooldown > 0 ? `Aguarde ${cooldown}s para reenviar` : "Reenviar código"}
             </button>
           </>
         )}
@@ -7638,16 +7647,26 @@ const infoPagamento = {
   apple_iap: { icone: CreditCard, liberacao: "Assinatura confirmada pela App Store. Seu perfil já está visível para as famílias." },
 };
 
+const REENVIO_COOLDOWN_SEGUNDOS = 60;
+
 function ConfirmacaoEmail({ email, onReenviar }) {
   const [reenviando, setReenviando] = useState(false);
   const [reenviado, setReenviado] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
 
   const reenviar = async () => {
-    if (reenviando) return;
+    if (reenviando || cooldown > 0) return;
     setReenviando(true);
     try {
       await onReenviar();
       setReenviado(true);
+      setCooldown(REENVIO_COOLDOWN_SEGUNDOS);
     } catch {
       // silencioso — o botão continua disponível pra tentar de novo
     } finally {
@@ -7684,8 +7703,8 @@ function ConfirmacaoEmail({ email, onReenviar }) {
         <span style={{ fontSize: 12, color: "#8B6A52", fontFamily: "Manrope, sans-serif" }}>Aguardando confirmação...</span>
       </div>
 
-      <button onClick={reenviar} disabled={reenviando} style={{ ...btnSecondary, width: "100%", opacity: reenviando ? 0.6 : 1 }}>
-        {reenviando ? "Enviando..." : "Reenviar e-mail de confirmação"}
+      <button onClick={reenviar} disabled={reenviando || cooldown > 0} style={{ ...btnSecondary, width: "100%", opacity: reenviando || cooldown > 0 ? 0.6 : 1 }}>
+        {reenviando ? "Enviando..." : cooldown > 0 ? `Aguarde ${cooldown}s para reenviar` : "Reenviar e-mail de confirmação"}
       </button>
       {reenviado && (
         <p style={{ fontSize: 11.5, color: FOREST, fontFamily: "Manrope, sans-serif", marginTop: 10, textAlign: "center" }}>
