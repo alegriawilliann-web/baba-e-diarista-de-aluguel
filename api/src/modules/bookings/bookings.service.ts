@@ -4,7 +4,7 @@ import { bookings } from "./bookings.model";
 import { professionalProfiles } from "../professionals/professionals.model";
 import { users, clientProfiles } from "../users/users.model";
 import { reviews } from "../reviews/reviews.model";
-import { NotFoundError, ForbiddenError, ConflictError } from "../../shared/errors";
+import { NotFoundError, ForbiddenError, ConflictError, ValidationError } from "../../shared/errors";
 import { notify } from "../notifications/notifications.service";
 import type { CreateBookingInput } from "./bookings.types";
 import type { BookingStatus } from "../../config/constants";
@@ -50,6 +50,7 @@ async function shape(row: typeof bookings.$inferSelect) {
 export async function createBooking(clientId: string, input: CreateBookingInput) {
   const professional = await db.query.professionalProfiles.findFirst({ where: eq(professionalProfiles.id, input.professionalId) });
   if (!professional) throw new NotFoundError("Profissional não encontrado");
+  if (professional.userId === clientId) throw new ValidationError("Você não pode contratar seu próprio perfil");
   if (professional.statusPagamento !== "liberado") throw new ConflictError("Esse profissional não está disponível para contratação no momento");
 
   const [row] = await db
