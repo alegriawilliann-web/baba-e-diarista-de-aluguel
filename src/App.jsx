@@ -7,7 +7,7 @@ import {
   QrCode, FileText, Clock3, User, Mail, HelpCircle, Edit3,
   Rocket, Image, Bell, Sparkles, Share2, Users, UserPlus, Tag, Eye, EyeOff, ShieldAlert, Lock,
   Send, CalendarCheck, CalendarClock, History, ClipboardList, MoreVertical, Flag, Ban, Siren, PhoneCall, MapPinned,
-  Radio, Vibrate, ExternalLink, ShieldQuestion, Briefcase, Plus
+  Radio, Vibrate, ExternalLink, ShieldQuestion, Briefcase, Plus, Download
 } from "lucide-react";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
@@ -18,6 +18,7 @@ import { getPublicKey, previewMensalidadePrice, createMensalidadePix, createMens
 import { forgotPassword, resetPassword } from "./api/auth.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { usePush } from "./hooks/usePush.js";
+import { useAppUpdate } from "./hooks/useAppUpdate.js";
 import {
   grantClientRole, deleteMyAccount, updateMe, searchUsers, shareProfile, updateClientProfile,
   listTrustedContacts, addTrustedContact, updateTrustedContact, deleteTrustedContact, getUserStats, broadcastNotice,
@@ -8033,6 +8034,9 @@ export default function App() {
   // do app, então o roteamento (agenda, vagas, chat) é idêntico.
   usePush(auth.status === "authenticated", abrirNotificacao);
 
+  const atualizacaoApp = useAppUpdate();
+  const [avisoAtualizacaoFechado, setAvisoAtualizacaoFechado] = useState(false);
+
   const [tipoLoginDiarista, setTipoLoginDiarista] = useState("cliente");
   const [modoDiarista, setModoDiarista] = useState(() => {
     try { return localStorage.getItem("lastModoDiarista") || "cliente"; } catch { return "cliente"; }
@@ -9370,6 +9374,34 @@ export default function App() {
           onConfigurarContato={() => setConversaAberta(null)}
           onAvisoSilencioso={notificarContatosConfianca}
         />
+      )}
+
+      {atualizacaoApp.disponivel && !avisoAtualizacaoFechado && (
+        <div style={{
+          position: "absolute", left: 12, right: 12, bottom: 12, zIndex: 80,
+          background: INK, borderRadius: 14, padding: "12px 14px",
+          display: "flex", alignItems: "center", gap: 10, boxShadow: "0 10px 24px rgba(0,0,0,0.3)",
+        }}>
+          <Download size={16} color={GOLD} style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: PAPER, fontFamily: "Manrope, sans-serif" }}>
+              {atualizacaoApp.baixado ? "Atualização baixada!" : "Tem uma versão nova do app"}
+            </p>
+            <p style={{ margin: "2px 0 0", fontSize: 10.5, color: "rgba(251,243,231,0.7)", fontFamily: "Manrope, sans-serif" }}>
+              {atualizacaoApp.baixado ? "Toque para reiniciar e concluir." : "Com melhorias e correções recentes."}
+            </p>
+          </div>
+          <button onClick={atualizacaoApp.atualizar} disabled={atualizacaoApp.atualizando} style={{
+            background: GOLD_DEEP, border: "none", borderRadius: 10, padding: "8px 12px", cursor: "pointer", flexShrink: 0,
+          }}>
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: PAPER, fontFamily: "Manrope, sans-serif" }}>
+              {atualizacaoApp.atualizando ? "Abrindo..." : atualizacaoApp.baixado ? "Reiniciar" : "Atualizar"}
+            </span>
+          </button>
+          <button onClick={() => setAvisoAtualizacaoFechado(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0 }}>
+            <X size={15} color="rgba(251,243,231,0.6)" />
+          </button>
+        </div>
       )}
     </div>
   );
