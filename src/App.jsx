@@ -6617,7 +6617,7 @@ function CadastroMae({
 
   const concluir = async () => {
     if (carregando) return;
-    if (!nome.trim() || !email.trim() || !senha.trim() || !bairro.trim() || (pedirFilhos && !quantidadeFilhos)) {
+    if (!nome.trim() || !email.trim() || !senha.trim() || !bairro.trim() || !cidade.trim() || (pedirFilhos && !quantidadeFilhos)) {
       setErro("Preencha todos os campos para continuar.");
       return;
     }
@@ -6680,6 +6680,7 @@ function CadastroMae({
           </p>
         )}
         <input style={inputStyle} placeholder={labelBairro} value={bairro} onChange={(e) => setBairro(e.target.value)} />
+        <input style={inputStyle} placeholder="Cidade" value={cidade} onChange={(e) => setCidade(e.target.value)} />
         {pedirFilhos && (
           <div>
             <p style={{ fontSize: 12, color: corTexto, fontFamily: "Manrope, sans-serif", marginBottom: 8 }}>Quantos filhos você tem?</p>
